@@ -143,7 +143,7 @@ func _load_preferences() -> void:
 	if skin == null:
 		return
 	var config: ConfigFile = ConfigFile.new()
-	if config.load(GameSettings.OPTION_PATH) != OK:
+	if config.load(GameSettings.OPTIONS_PATH) != OK:
 		return
 	var menu: String = String(config.get_value(OPTIONS_SECTION, "menu_windowskin", skin.menu_windowskin))
 	var speech: String = String(config.get_value(OPTIONS_SECTION, "speech_windowskin", skin.speech_windowskin))

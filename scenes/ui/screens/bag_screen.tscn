@@ -1,11 +1,11 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bsdtjwuyrknvf"]
 
 [ext_resource type="Script" uid="uid://b5yo6lx8oofms" path="res://src/ui/screens/bag_screen.gd" id="1_bag"]
 [ext_resource type="PackedScene" path="res://scenes/ui/screen_background.tscn" id="2_bg"]
-[ext_resource type="PackedScene" path="res://scenes/ui/command_menu.tscn" id="3_menu"]
+[ext_resource type="PackedScene" uid="uid://cw72klo5xyrs7" path="res://scenes/ui/command_menu.tscn" id="3_menu"]
 [ext_resource type="PackedScene" uid="uid://b1gfenk5k78l7" path="res://scenes/ui/message_box.tscn" id="4_message"]
 
-[node name="BagScreen" type="Control"]
+[node name="BagScreen" type="Control" unique_id=1536308121]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -14,10 +14,10 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_bag")
 
-[node name="Background" parent="." instance=ExtResource("2_bg")]
+[node name="Background" parent="." unique_id=1125202260 instance=ExtResource("2_bg")]
 layout_mode = 1
 
-[node name="Layout" type="VBoxContainer" parent="."]
+[node name="Layout" type="VBoxContainer" parent="." unique_id=1969417261]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -30,50 +30,50 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/separation = 6
 
-[node name="Header" type="PanelContainer" parent="Layout"]
+[node name="Header" type="PanelContainer" parent="Layout" unique_id=1924900366]
 layout_mode = 2
 theme_type_variation = &"HeaderPanel"
 
-[node name="HeaderRow" type="HBoxContainer" parent="Layout/Header"]
+[node name="HeaderRow" type="HBoxContainer" parent="Layout/Header" unique_id=1239975361]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="HeaderLabel" type="Label" parent="Layout/Header/HeaderRow"]
+[node name="HeaderLabel" type="Label" parent="Layout/Header/HeaderRow" unique_id=1830862460]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"HeadingLabel"
 text = "Bag"
 
-[node name="PocketLabel" type="Label" parent="Layout/Header/HeaderRow"]
+[node name="PocketLabel" type="Label" parent="Layout/Header/HeaderRow" unique_id=1117860138]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"HeadingLabel"
-horizontal_alignment = 2
 text = "Items"
+horizontal_alignment = 2
 
-[node name="Columns" type="HBoxContainer" parent="Layout"]
+[node name="Columns" type="HBoxContainer" parent="Layout" unique_id=1379808765]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 8
 
-[node name="PocketList" type="VBoxContainer" parent="Layout/Columns"]
+[node name="PocketList" type="VBoxContainer" parent="Layout/Columns" unique_id=1091599278]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(112, 0)
 layout_mode = 2
 theme_override_constants/separation = 2
 
-[node name="ItemList" type="ItemList" parent="Layout/Columns"]
+[node name="ItemList" type="ItemList" parent="Layout/Columns" unique_id=684401297]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="DetailColumn" type="VBoxContainer" parent="Layout/Columns"]
+[node name="DetailColumn" type="VBoxContainer" parent="Layout/Columns" unique_id=1364318877]
 custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="ItemIcon" type="TextureRect" parent="Layout/Columns/DetailColumn"]
+[node name="ItemIcon" type="TextureRect" parent="Layout/Columns/DetailColumn" unique_id=1388717637]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
@@ -81,13 +81,13 @@ size_flags_horizontal = 4
 expand_mode = 1
 stretch_mode = 5
 
-[node name="ItemDescription" type="RichTextLabel" parent="Layout/Columns/DetailColumn"]
+[node name="ItemDescription" type="RichTextLabel" parent="Layout/Columns/DetailColumn" unique_id=1872243706]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 bbcode_enabled = true
 
-[node name="HintLabel" type="Label" parent="Layout"]
+[node name="HintLabel" type="Label" parent="Layout" unique_id=336024333]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"MutedLabel"
@@ -95,10 +95,10 @@ theme_override_font_sizes/font_size = 12
 text = "Up/Down: pocket    C: open    X: close"
 horizontal_alignment = 1
 
-[node name="CommandMenu" parent="." instance=ExtResource("3_menu")]
+[node name="CommandMenu" parent="." unique_id=1165893498 instance=ExtResource("3_menu")]
 unique_name_in_owner = true
 layout_mode = 0
 
-[node name="MessageBox" parent="." instance=ExtResource("4_message")]
+[node name="MessageBox" parent="." unique_id=1027322338 instance=ExtResource("4_message")]
 unique_name_in_owner = true
 layout_mode = 1

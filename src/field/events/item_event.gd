@@ -37,7 +37,7 @@ func run() -> void:
 		return
 	var label: String = _item_label(record)
 	if not GameState.bag.add_item(item, quantity):
-		await Field.say(bag_full_message.replace("{item}", label))
+		await Field.say("bag_full_message")
 		return
 	if not jingle.is_empty():
 		AudioManager.play_me(jingle)

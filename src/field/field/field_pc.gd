@@ -72,8 +72,6 @@ static func _open_entry(entry: StringName) -> void:
 			await _open_pokemon_storage()
 		ENTRY_PLAYER_PC:
 			await _trainer_pc_menu()
-		ENTRY_PURIFY_CHAMBER:
-			await Field.show_purify_chamber()
 		ENTRY_HALL_OF_FAME:
 			await Field.show_hall_of_fame()
 		ENTRY_MYSTERY_GIFT:
@@ -117,13 +115,11 @@ static func _trainer_pc_menu() -> void:
 	AudioManager.play_se("PC access")
 	await Field.say(Loc.line("Accessed {player}'s PC.", {"player": _player_name()}))
 	while true:
-		var entries: Array[String] = ["Item Storage", "Mailbox", "Turn Off"]
+		var entries: Array[String] = ["Item Storage", "Turn Off"]
 		var chosen: int = await Field.ask(entries, "What do you want to do?")
 		match chosen:
 			0:
 				await _item_storage_menu()
-			1:
-				await FieldMail.open_mailbox()
 			_:
 				return
 

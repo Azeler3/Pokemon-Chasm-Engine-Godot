@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://ecji5gs1gimm" path="res://src/field/characters/player_character.gd" id="1_player"]
 [ext_resource type="Script" uid="uid://c7hw72jiincfb" path="res://src/field/characters/surf_base.gd" id="2_surf_base"]
+[ext_resource type="Texture2D" uid="uid://bi4recnsfd5fh" path="res://assets/graphics/characters/boy_run.png" id="3_a2y0h"]
 
 [node name="Player" type="Node2D" unique_id=82120734]
 script = ExtResource("1_player")
@@ -14,6 +15,7 @@ region_enabled = true
 script = ExtResource("2_surf_base")
 
 [node name="CharacterSprite" type="Sprite2D" parent="." unique_id=1395079525]
+texture = ExtResource("3_a2y0h")
 centered = false
 
 [node name="MapCamera" type="Camera2D" parent="." unique_id=339509204]

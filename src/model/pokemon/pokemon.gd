@@ -798,8 +798,6 @@ func set_level(new_level: int) -> void:
 
 ## Adjusts happiness with the games' diminishing-returns bands.
 func change_happiness(reason: StringName) -> void:
-	if ShadowPokemon.ignores_happiness(self):
-		return
 	var current: int = happiness
 	var gain: int = 0
 	match reason:

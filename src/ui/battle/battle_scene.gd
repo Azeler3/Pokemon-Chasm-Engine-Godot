@@ -54,9 +54,6 @@ var _chosen_prompt_index: int = -2
 ## The gimmick armed on the move menu
 var _armed_gimmick: StringName = &""
 
-## The gimmicks the acting battler could use, refreshed when its menu opens.
-var _offered_gimmicks: Array[BattleGimmick] = []
-
 var _watching: bool = false
 
 
@@ -119,7 +116,6 @@ func _ready() -> void:
 	_pokemon_button.pressed.connect(_on_pokemon_pressed)
 	_run_button.pressed.connect(_on_run_pressed)
 	_shift_button.pressed.connect(_on_shift_pressed)
-	_gimmick_button.pressed.connect(_on_gimmick_pressed)
 	_ball_button.pressed.connect(_on_ball_pressed)
 	_bait_button.pressed.connect(_on_bait_pressed)
 	_rock_button.pressed.connect(_on_rock_pressed)
@@ -240,7 +236,6 @@ func request_action(battler: Battler, is_first_choice: bool) -> BattleAction:
 	_is_first_choice = is_first_choice
 	_chosen_action = null
 	_armed_gimmick = &""
-	_offered_gimmicks = BattleGimmicks.available_for(battle, battler)
 	_message_label.text = "What will you do?" if battle.is_safari_battle() 		else Loc.line("What will {pokemon} do?", {"pokemon": battler.display_name()})
 	_show_command_menu()
 	while _chosen_action == null:
@@ -371,39 +366,11 @@ func _show_moves(battler: Battler) -> void:
 			first = button
 	_move_panel.visible = true
 	_set_full_width_menu(true, false)
-	_refresh_gimmick_button()
 	if first == null:
 		_on_move_chosen(PokemonMove.create(&"STRUGGLE"))
 		return
 	_move_info.text = ""
 	first.grab_focus()
-
-## Shows the button that arms Mega Evolution, a Z-Move, Dynamax or a Tera type
-func _refresh_gimmick_button() -> void:
-	_gimmick_button.visible = not _offered_gimmicks.is_empty()
-	if _offered_gimmicks.is_empty():
-		return
-	var armed: BattleGimmick = _armed_gimmick_record()
-	if armed != null:
-		_gimmick_button.text = "%s ✓" % armed.menu_text
-		return
-	_gimmick_button.text = _offered_gimmicks[0].menu_text
-
-func _armed_gimmick_record() -> BattleGimmick:
-	for gimmick: BattleGimmick in _offered_gimmicks:
-		if gimmick.id == _armed_gimmick:
-			return gimmick
-	return null
-
-## Arms the next gimmick in the list, or disarms when the end is reached
-func _on_gimmick_pressed() -> void:
-	play_confirm()
-	if _offered_gimmicks.is_empty():
-		return
-	var armed: BattleGimmick = _armed_gimmick_record()
-	var next: int = 0 if armed == null else _offered_gimmicks.find(armed) + 1
-	_armed_gimmick = _offered_gimmicks[next].id if next < _offered_gimmicks.size() else &""
-	_refresh_gimmick_button()
 
 ## Writes out the move the player is looking at, on the one line under the grid
 func _on_move_focused(record: MoveData) -> void:

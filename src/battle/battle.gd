@@ -119,12 +119,6 @@ var _pending_replacements: Array[int] = []
 ## Active gimmicks keyed by `"<side>:<party slot>"` so they survive switching.
 var gimmick_states: Dictionary = {}
 
-## The Safari Zone trip this battle is part of, when it is one.
-var safari: SafariSession = null
-
-## The Bug-Catching Contest entry this battle is part of, when it is one.
-var contest: BugContestSession = null
-
 ## Recording used to save a battle or replay one deterministically.
 var recording: BattleRecording = null
 
@@ -289,15 +283,11 @@ func _finish() -> void:
 			GameState.stats.battle_money_lost += money_lost_on_defeat
 			await presenter.show_message(Loc.line("You lost ${money_lost_on_defeat}...", {"money_lost_on_defeat": money_lost_on_defeat}))
 	_record_outcome()
-	# Pokerus passes along the party at the end of every ordinary battle, which is where Essentials does it and the only way it ever spreads. A Frontier run and a replay both leave the party alone.
-	if changes_the_save():
-		Pokerus.spread_through(get_party(0))
 	if recording != null:
 		recording.finish(self)
 	# A replay must not tell the overworld that the party evolved, because it is a battle that has already been fought.
 	if GameState != null and not is_replay():
 		GameState.battle_tally = tally
-	_revert_gimmicks()
 	for battler: Battler in battlers:
 		if battler == null:
 			continue
@@ -387,23 +377,10 @@ func _place_battler(position: int, pkmn: Pokemon, party_slot: int, switching_in:
 	battlers[position] = battler
 	battler.switched_in_this_turn = switching_in
 	FormHandlers.on_entering_battle(pkmn, kind == Kind.WILD)
-	_apply_shadow_state(battler, switching_in)
 	AbilityForms.begin_illusion(self, battler)
 	sides[position % 2].seen_party_slots.append(party_slot)
-	_restore_gimmick(battler)
 	battler_sent_out.emit(battler)
 
-## Applies the Shadow Pokemon effects that occur when one is sent out.
-func _apply_shadow_state(battler: Battler, switching_in: bool) -> void:
-	if not ShadowPokemon.is_shadow(battler.pokemon):
-		return
-	# A Pokemon brought onto the field mid-battle arrives calm; the one that started out there keeps whatever temper it walked in with.
-	if switching_in:
-		ShadowPokemon.leave_hyper_mode(battler.pokemon)
-	if Database.has_record(Database.CATEGORY_TYPES, ShadowPokemon.SHADOW_TYPE):
-		battler.type_override = [ShadowPokemon.SHADOW_TYPE] as Array[StringName]
-	if battler.is_player_side() and changes_the_save():
-		ShadowPokemon.wear_heart(battler.pokemon, ShadowPokemon.HeartChange.BATTLE)
 
 func get_battler(position: int) -> Battler:
 	if position < 0 or position >= battlers.size():
@@ -508,10 +485,6 @@ func choosable_targets(user: Battler, move: MoveData) -> Array[Battler]:
 
 ## `true` when a Poke Ball can be thrown at the current opponent.
 func can_throw_poke_ball(ball_id: StringName = &"") -> bool:
-	if is_safari_battle():
-		return safari != null and safari.balls_left > 0
-	if is_bug_contest_battle():
-		return contest != null and contest.balls_left > 0
 	if kind == Kind.TRAINER and can_snag(ball_id):
 		return active_battlers_on_side(1).size() == 1
 	if not can_catch:
@@ -529,16 +502,7 @@ func can_snag(ball_id: StringName) -> bool:
 	var record: ItemData = Database.item(ball_id)
 	if record == null or not record.is_snag_ball():
 		return false
-	for candidate: Battler in active_battlers_on_side(1):
-		if ShadowPokemon.is_shadow(candidate.pokemon):
-			return true
 	return false
-
-## `true` when [param battler] is a Shadow Pokemon of the player's that has lost its temper, which is the only time calling out to one does anything.
-func can_call_to(battler: Battler) -> bool:
-	if battler == null or not battler.is_player_side():
-		return false
-	return ShadowPokemon.hyper_mode(battler.pokemon)
 
 # === Rounds ===
 
@@ -580,9 +544,6 @@ func _choose_round_actions() -> Array[BattleAction]:
 
 ## Walks one side's battlers in position order, filling [param chosen]. The player may back out of a battler's menu to redo the one before it, and an action that uses the whole round stops the rest of the side being asked.
 func _choose_side_actions(chosen: Dictionary, side_index: int) -> void:
-	# Nothing attacks in the Safari Zone. The Pokemon opposite is deciding whether to stay, which the end of the round settles.
-	if side_index == 1 and is_safari_battle():
-		return
 	var order: Array[Battler] = active_battlers_on_side(side_index)
 	var position: int = 0
 	while position < order.size():
@@ -612,9 +573,6 @@ func _choose_side_actions(chosen: Dictionary, side_index: int) -> void:
 
 ## Asks whoever is in charge of [param battler] what it should do.
 func _request_action(battler: Battler, is_first_choice: bool) -> BattleAction:
-	# A side fighting on instinct is never asked: its Pokemon pick for themselves, which is the whole point of the Battle Palace.
-	if instinct_sides.has(battler.side_index()):
-		return BattleInstinct.choose_action(self, battler)
 	if is_player_controlled(battler) and presenter != null:
 		var chosen: BattleAction = await presenter.choose_action(battler, is_first_choice)
 		if chosen != null:
@@ -758,7 +716,6 @@ func _perform_action(action: BattleAction) -> void:
 	var battler: Battler = get_battler(action.battler_index)
 	match action.kind:
 		BattleAction.Kind.USE_MOVE:
-			await _apply_gimmick(battler, action)
 			await _use_move(battler, action)
 		BattleAction.Kind.SWITCH:
 			await _run_pursuit(battler)
@@ -772,34 +729,7 @@ func _perform_action(action: BattleAction) -> void:
 			await _attempt_run(battler)
 		BattleAction.Kind.SHIFT:
 			await _shift_to_centre(battler)
-		BattleAction.Kind.THROW_BAIT:
-			await _throw_bait(get_battler(1))
-		BattleAction.Kind.THROW_ROCK:
-			await _throw_rock(get_battler(1))
-		BattleAction.Kind.CALL:
-			await _call_to(battler)
 	battler.has_acted = true
-
-## Calls out to a Shadow Pokemon and reduces its Hyper Mode state.
-func _call_to(battler: Battler) -> void:
-	if battler == null:
-		return
-	await presenter.show_message(Loc.line("{trainer} called {pokemon}!", {
-		"trainer": _side_name(battler), "pokemon": battler.battle_name(),
-	}))
-	if not ShadowPokemon.is_shadow(battler.pokemon):
-		await presenter.show_message("But nothing happened!")
-		return
-	if not ShadowPokemon.hyper_mode(battler.pokemon):
-		await presenter.show_message("But nothing happened!")
-		return
-	ShadowPokemon.leave_hyper_mode(battler.pokemon)
-	if changes_the_save():
-		ShadowPokemon.wear_heart(battler.pokemon, ShadowPokemon.HeartChange.CALL)
-	await presenter.show_message(Loc.line(
-		"{pokemon} came to its senses from the Trainer's call!",
-		{"pokemon": battler.battle_name()}))
-	presenter.refresh_battler(battler)
 
 ## Lets a waiting Pursuit strike [param switcher] before it leaves the field.
 func _run_pursuit(switcher: Battler) -> void:
@@ -867,9 +797,7 @@ func _execute_move(user: Battler, action: BattleAction, called: bool) -> void:
 	var record: MoveData = move.data()
 	if record == null:
 		return
-
-	if not called and not await _obeys_through_hyper_mode(user, record):
-		return
+	
 	if not called and not await _can_act(user, record):
 		return
 
@@ -1031,24 +959,6 @@ func _run_instructed_moves(instructor: Battler) -> void:
 		await _run_called_moves()
 		await _resolve_faints()
 
-## Checks whether a battler can act, including Shadow Pokemon Hyper Mode.
-##
-## `Pokemon.hyper_mode` was saved and read by nothing: a Shadow Pokemon fought exactly like an ordinary one.
-func _obeys_through_hyper_mode(user: Battler, record: MoveData) -> bool:
-	if not user.is_player_side() or not ShadowPokemon.is_shadow(user.pokemon):
-		return true
-	if ShadowPokemon.try_enter_hyper_mode(user.pokemon):
-		await presenter.show_message(Loc.line(
-			"{pokemon}'s emotions rose to a fever pitch!\nIt entered Hyper Mode!",
-			{"pokemon": user.battle_name()}
-		))
-	if ShadowPokemon.obeys(user.pokemon, record):
-		return true
-	await presenter.show_message(Loc.line(
-		"{pokemon} is in Hyper Mode and would not listen!", {"pokemon": user.battle_name()}
-	))
-	return false
-
 func _can_act(user: Battler, record: MoveData) -> bool:
 	# Truant loafs on every second round, whatever the Pokemon was told to do. It always acts on the first, so the flag starts out saying it did not.
 	if user.has_ability(&"TRUANT"):
@@ -1113,7 +1023,7 @@ func _confusion_damage(user: Battler) -> int:
 	var defense: int = user.effective_stat(&"DEFENSE")
 	var level: int = user.level()
 	var base: float = ((2.0 * level / 5.0 + 2.0) * 40.0 * attack / defense) / 50.0 + 2.0
-	return maxi(int(base * DamageCalculator.random_roll()), 1)
+	return maxi(int(base * 0.95), 1)
 
 func _hit_target(user: Battler, target: Battler, _move: PokemonMove, record: MoveData, effect: MoveEffect, damaging: bool) -> bool:
 	if not effect.succeeds_against(self, user, target, record):
@@ -1208,14 +1118,7 @@ func _hit_target(user: Battler, target: Battler, _move: PokemonMove, record: Mov
 			for message: String in broken:
 				await presenter.show_message(message)
 			presenter.refresh_battler(target)
-		if AbilityEffects.makes_contact(user, record):
-			for message: String in AbilityEffects.on_contact(self, user, target):
-				await presenter.show_message(message)
 		for message: String in ItemEffects.on_damage_taken(self, target, total_damage):
-			await presenter.show_message(message)
-		for message: String in ItemEffects.check_berries(self, target):
-			await presenter.show_message(message)
-		for message: String in AbilityReactions.on_item_consumed(self, target):
 			await presenter.show_message(message)
 		var move_type: StringName = DamageCalculator.move_type_for(self, user, target, record, effect)
 		for message: String in AbilityReactions.on_hit_taken(self, user, target, record, move_type, total_damage, any_critical):
@@ -1242,7 +1145,7 @@ func _store_bide_damage(user: Battler, target: Battler, damage: int) -> void:
 func _run_hit_reactions(user: Battler, target: Battler, record: MoveData, damage: int) -> void:
 	if target.side_index() == user.side_index():
 		return
-	if target.has_effect(BattleEffects.BEAK_BLAST) and AbilityEffects.makes_contact(user, record):
+	if target.has_effect(BattleEffects.BEAK_BLAST) and record.is_physical():
 		if user.inflict_status(&"BURN", 0, target):
 			await presenter.show_message(Loc.line("{pokemon} was burned!", {"pokemon": user.battle_name()}))
 			presenter.refresh_battler(user)
@@ -1435,7 +1338,6 @@ func _switch_battler(battler: Battler, party_slot: int) -> void:
 	for message: String in AbilityReactions.on_switch_out(self, battler):
 		await presenter.show_message(message)
 	FormHandlers.on_leaving_battle(battler.pokemon, true, false)
-	_end_gimmick_on_leaving_field(battler)
 	battler.reset_on_switch_out()
 	var position: int = battler.index
 	_place_battler(position, incoming, party_slot, true)
@@ -1587,7 +1489,7 @@ func _apply_entry_hazards(battler: Battler) -> void:
 
 # === Items ===
 
-func _use_item(battler: Battler, action: BattleAction) -> void:
+func _use_item(battler: Battler, action: BattleAction) -> void :
 	var record: ItemData = Database.item(action.item)
 	if record == null:
 		return
@@ -1602,50 +1504,6 @@ func _use_item(battler: Battler, action: BattleAction) -> void:
 		target_pokemon = battler.pokemon
 	await presenter.show_message(Loc.line("{trainer} used the {name}!", {"trainer": _side_name(battler), "name": record.get_translated_name()}))
 
-	# An X item, a Dire Hit or a flute acts on the Pokemon as it stands on the field; a Guard Spec. or a Poke Doll acts on the battle itself. Neither can be expressed as a change to the [Pokemon] record, so both are answered before the record-level items below.
-	match record.battle_use:
-		ItemData.BattleUse.ON_BATTLER, ItemData.BattleUse.DIRECT:
-			await _use_battle_item(battler, record)
-			return
-
-	# Confusion is a battle effect rather than a status, so an item that clears it has to be answered here, where the target's [Battler] is in reach.
-	var target_battler: Battler = _battler_holding(target_pokemon)
-	var cured_confusion: bool = (
-		ItemUsage.CONFUSION_CURE_ITEMS.has(record.id)
-		and target_battler != null
-		and target_battler.has_effect(BattleEffects.CONFUSION)
-	)
-	if cured_confusion:
-		target_battler.clear_effect(BattleEffects.CONFUSION)
-	if ItemUsage.apply_in_battle(record, target_pokemon, action.item_move_index) or cured_confusion:
-		if battler.is_player_side() and changes_the_save():
-			GameState.bag.remove_item(action.item, 1)
-		presenter.refresh_all()
-	else:
-		await presenter.show_message("But it had no effect!")
-
-## Uses an item that acts on the battler or on the battle rather than on a Pokemon record — the X items, Dire Hit, Max Mushrooms, the flutes, Guard Spec. and the escape items. Spends it only when it did something.
-func _use_battle_item(battler: Battler, record: ItemData) -> void:
-	var messages: Array[String] = []
-	if record.battle_use == ItemData.BattleUse.ON_BATTLER:
-		messages = ItemEffects.use_on_battler(self, battler, record.id)
-	else:
-		messages = ItemEffects.use_in_battle(self, battler, record.id)
-	if messages.is_empty():
-		await presenter.show_message("But it had no effect!")
-		return
-	for message: String in messages:
-		await presenter.show_message(message)
-	if battler.is_player_side() and changes_the_save():
-		GameState.bag.remove_item(record.id, 1)
-	presenter.refresh_all()
-
-## The active battler [param pkmn] is out as, or `null` when it is sitting in the party. An item used on a benched Pokemon has no battler to affect.
-func _battler_holding(pkmn: Pokemon) -> Battler:
-	for candidate: Battler in all_active_battlers():
-		if candidate.pokemon == pkmn:
-			return candidate
-	return null
 
 func _throw_poke_ball(battler: Battler, ball_id: StringName) -> void:
 	var snagging: bool = kind == Kind.TRAINER and can_snag(ball_id)
@@ -1654,12 +1512,7 @@ func _throw_poke_ball(battler: Battler, ball_id: StringName) -> void:
 		return
 	var record: ItemData = Database.item(ball_id)
 	await presenter.show_message(Loc.line("{trainer} threw a {name}!", {"trainer": _side_name(battler), "name": record.get_translated_name()}))
-	# The Safari Zone and the Bug Contest lend their own balls, so those come off the session's count rather than out of the bag.
-	if safari != null:
-		safari.use_ball()
-	elif contest != null:
-		contest.use_ball()
-	elif changes_the_save():
+	if changes_the_save():
 		GameState.bag.remove_item(ball_id, 1)
 	var shakes: int = CaptureCalculator.roll_shakes(self, target, ball_id)
 	var caught: bool = shakes >= 4
@@ -1707,8 +1560,6 @@ func _ball_target(thrower: Battler, snagging: bool) -> Battler:
 	for candidate: Battler in opposing_battlers(thrower):
 		if first == null:
 			first = candidate
-		if snagging and ShadowPokemon.is_shadow(candidate.pokemon):
-			return candidate
 	return first
 
 ## Takes a snagged Pokemon off the trainer it belonged to and gives it to the player, leaving the battle to carry on around the hole it left.
@@ -1719,7 +1570,6 @@ func _snag(target: Battler) -> void:
 	var snagged: Pokemon = target.pokemon
 	if GameState.player != null:
 		snagged.owner = GameState.player.owner_record()
-	ShadowPokemon.update_shadow_moves(snagged)
 	snagged.record_first_moves()
 	var vacated: int = target.party_index
 	opposing.remove_at(vacated)
@@ -1768,34 +1618,6 @@ func _hand_over_snagged() -> void:
 
 ## Deals with a Pokemon caught in one of the two special battles, where it does not simply join the party. Returns `true` when it was dealt with, so the usual receiving flow is skipped.
 func _keep_caught_pokemon(target: Battler) -> bool:
-	if safari != null:
-		safari.record_catch(target.pokemon)
-		outcome = BattlePresenter.Outcome.POKEMON_CAUGHT
-		return true
-	if contest == null:
-		return false
-	if contest.caught == null:
-		contest.keep(target.pokemon)
-		await presenter.show_message(Loc.line("{pokemon} is your entry!", {"pokemon": target.display_name()}))
-		outcome = BattlePresenter.Outcome.POKEMON_CAUGHT
-		return true
-	# Only one Pokemon may be entered, so catching a second is a choice between them, and the score is what makes the choice worth thinking about.
-	var held: Pokemon = contest.caught
-	var answer: int = await ask([
-		Loc.line("Keep {pokemon} ({score})", {
-			"pokemon": target.display_name(),
-			"score": BugContestSession.score_for(target.pokemon),
-		}),
-		Loc.line("Keep {pokemon} ({score})", {
-			"pokemon": held.display_name(),
-			"score": BugContestSession.score_for(held),
-		}),
-	], "You can only enter one. Which will it be?")
-	if answer == 0:
-		contest.keep(target.pokemon)
-		await presenter.show_message(Loc.line("{pokemon} is your entry!", {"pokemon": target.display_name()}))
-	else:
-		await presenter.show_message(Loc.line("{pokemon} stays your entry.", {"pokemon": held.display_name()}))
 	outcome = BattlePresenter.Outcome.POKEMON_CAUGHT
 	return true
 
@@ -1831,11 +1653,6 @@ func _attempt_run(battler: Battler) -> void:
 # === End of Round ===
 
 func _run_end_of_round() -> void:
-	if is_safari_battle():
-		for battler: Battler in all_active_battlers():
-			battler.tick_effects()
-		await _safari_flee_check()
-		return
 	await _resolve_delayed_attacks()
 	field.tick()
 	field.clear_effect(BattleEffects.FUSION_BOLT)
@@ -1945,10 +1762,6 @@ func _run_sea_of_fire() -> void:
 			presenter.refresh_battler(battler)
 
 func _end_of_round_for(battler: Battler) -> void:
-	if not battler.gimmick.is_empty():
-		var gimmick: BattleGimmick = BattleGimmicks.get_gimmick(battler.gimmick)
-		if gimmick != null:
-			gimmick.on_round_end(self, battler)
 	var weather: StringName = field.effective_weather(self)
 	match weather:
 		&"Sandstorm":
@@ -1999,8 +1812,6 @@ func _end_of_round_for(battler: Battler) -> void:
 		await presenter.show_message(message)
 	for message: String in ItemEffects.on_end_of_round(self, battler):
 		await presenter.show_message(message)
-	for message: String in AbilityReactions.on_item_consumed(self, battler):
-		await presenter.show_message(message)
 
 	if battler.has_effect(BattleEffects.PERISH_SONG):
 		var count: int = int(battler.get_effect(BattleEffects.PERISH_SONG)) - 1
@@ -2050,8 +1861,6 @@ func _resolve_faints() -> void:
 func _replace_battler(position: int) -> void:
 	var side: int = position % 2
 	var party: PokemonParty = parties[side]
-	# The fainted battler is still standing in the position, so it has to come out of the list before working out who is left on the field. Anything it is under that would not survive the walk back goes first, while the battler holding the numbers to put back is still to hand.
-	_end_gimmick_on_leaving_field(battlers[position])
 	battlers[position] = null
 	var slot: int = -1
 	if recording != null and recording.replaying:
@@ -2084,159 +1893,6 @@ func _check_for_victory() -> void:
 		outcome = BattlePresenter.Outcome.PLAYER_LOST
 	elif not foe_can_fight:
 		outcome = BattlePresenter.Outcome.PLAYER_WON
-
-# === Gimmicks ===
-
-## Runs the gimmick [param action] asked for, then lets it rewrite the move. Mega Evolution changes the Pokemon and leaves the move alone; a Z-Crystal and Dynamax leave the Pokemon alone and change the move.
-func _apply_gimmick(user: Battler, action: BattleAction) -> void:
-	var gimmick: BattleGimmick = _gimmick_for(user, action)
-	if gimmick == null:
-		return
-	if not action.gimmick.is_empty():
-		await gimmick.activate(self, user)
-		_remember_gimmick(user)
-	var replacement: PokemonMove = gimmick.transform_move(self, user, action.move)
-	if replacement != null:
-		action.move = replacement
-
-## The gimmick that should act on [param user] this round: the one the action asked for, or the one already in force when a Dynamaxed Pokemon attacks again on a later round.
-func _gimmick_for(user: Battler, action: BattleAction) -> BattleGimmick:
-	if not action.gimmick.is_empty():
-		return BattleGimmicks.get_gimmick(action.gimmick)
-	if user.gimmick.is_empty():
-		return null
-	return BattleGimmicks.get_gimmick(user.gimmick)
-
-## Records that a party slot is under a gimmick, so switching out and back does not undo a Mega Evolution or a Tera type.
-func _remember_gimmick(battler: Battler) -> void:
-	if battler.gimmick.is_empty():
-		return
-	# Only the ones that outlast leaving the field are worth remembering; Dynamax is undone on the way out, so there is nothing to put back.
-	var gimmick: BattleGimmick = BattleGimmicks.get_gimmick(battler.gimmick)
-	if gimmick != null and not gimmick.survives_switch:
-		return
-	gimmick_states["%d:%d" % [battler.side_index(), battler.party_index]] = {
-		"gimmick": battler.gimmick,
-		"tera_type": battler.tera_type,
-		"form": battler.pre_gimmick_form,
-	}
-
-## Puts a returning Pokemon back under whatever gimmick it was already using.
-func _restore_gimmick(battler: Battler) -> void:
-	var key: String = "%d:%d" % [battler.side_index(), battler.party_index]
-	if not gimmick_states.has(key):
-		return
-	var saved: Dictionary = gimmick_states[key]
-	battler.gimmick = saved["gimmick"]
-	battler.pre_gimmick_form = int(saved["form"])
-	battler.tera_type = saved["tera_type"]
-	if not battler.tera_type.is_empty():
-		battler.type_override = [battler.tera_type] as Array[StringName]
-
-## Undoes whatever [param battler] is under that does not outlast leaving the field, which is Dynamax and only Dynamax. Without this the Pokemon walks off with its inflated maximum HP: the battler object holding the real total is thrown away with the position, and the end-of-battle sweep only sees whoever is standing on the field by then.
-func _end_gimmick_on_leaving_field(battler: Battler) -> void:
-	if battler == null or battler.gimmick.is_empty():
-		return
-	var gimmick: BattleGimmick = BattleGimmicks.get_gimmick(battler.gimmick)
-	if gimmick == null or gimmick.survives_switch:
-		return
-	gimmick.revert(self, battler)
-	battler.gimmick = &""
-	battler.pre_gimmick_total_hp = 0
-
-## Undoes every gimmick still in force, which is the last thing a battle does before handing the party back.
-func _revert_gimmicks() -> void:
-	for battler: Battler in battlers:
-		if battler == null or battler.gimmick.is_empty():
-			continue
-		var gimmick: BattleGimmick = BattleGimmicks.get_gimmick(battler.gimmick)
-		if gimmick != null:
-			gimmick.revert(self, battler)
-		battler.gimmick = &""
-	# A Pokemon that Mega Evolved and was then switched out is not standing in any position, so its form is put back from what was recorded.
-	for key: Variant in gimmick_states:
-		var saved: Dictionary = gimmick_states[key]
-		if int(saved["form"]) < 0:
-			continue
-		var parts: PackedStringArray = String(key).split(":")
-		var pkmn: Pokemon = parties[int(parts[0])].get_member(int(parts[1]))
-		if pkmn != null and pkmn.form != int(saved["form"]):
-			pkmn.form = int(saved["form"])
-			pkmn.calculate_stats()
-	gimmick_states.clear()
-
-# === Safari Zone ===
-
-## Sets this battle up as a Safari Zone encounter with [param wild_pokemon]. Nothing on the opposing side attacks; the player throws balls, bait and rocks, and the Pokemon decides each round whether to stay.
-func setup_safari(player_party: PokemonParty, wild_pokemon: Array[Pokemon], session: SafariSession) -> void:
-	setup_wild(player_party, wild_pokemon, 1)
-	kind = Kind.SAFARI
-	safari = session
-	can_run = true
-	can_catch = true
-
-## Sets this battle up as a Bug-Catching Contest encounter. The player's one Pokemon fights as usual; only the ball is different, and what happens to what it catches.
-func setup_bug_contest(player_party: PokemonParty, wild_pokemon: Array[Pokemon], session: BugContestSession) -> void:
-	setup_wild(player_party, wild_pokemon, 1)
-	kind = Kind.BUG_CONTEST
-	contest = session
-	can_run = true
-	can_catch = true
-
-## `true` in a Safari battle, where the player has no Pokemon out and the command menu is Ball, Bait, Rock and Run.
-func is_safari_battle() -> bool:
-	return kind == Kind.SAFARI
-
-func is_bug_contest_battle() -> bool:
-	return kind == Kind.BUG_CONTEST
-
-## The ball a battle of this kind throws, which the two special kinds supply themselves rather than taking from the bag.
-func supplied_ball() -> StringName:
-	match kind:
-		Kind.SAFARI:
-			return SafariSession.BALL
-		Kind.BUG_CONTEST:
-			return BugContestSession.BALL
-	return &""
-
-## Throws bait: the Pokemon settles down to eat, which makes it much less likely to run off and, because it stops paying attention to the ball, harder to catch.
-func _throw_bait(target: Battler) -> void:
-	if target == null:
-		return
-	await presenter.show_message(Loc.line("{player} threw some bait!", {"player": _player_name()}))
-	await presenter.play_effect_animation(target, &"SafariBait")
-	target.safari_catch_factor = maxf(target.safari_catch_factor * 0.5, 0.1)
-	target.safari_flee_factor = maxf(target.safari_flee_factor * 0.5, 0.05)
-	target.set_effect(BattleEffects.SAFARI_EATING, RNG.range_int(1, 5))
-	await presenter.show_message(Loc.line("{pokemon} is eating!", {"pokemon": target.display_name()}))
-
-## Throws a rock: the Pokemon is angry, which makes it easier to catch while it is distracted and much more likely to bolt.
-func _throw_rock(target: Battler) -> void:
-	if target == null:
-		return
-	await presenter.show_message(Loc.line("{player} threw a rock!", {"player": _player_name()}))
-	await presenter.play_effect_animation(target, &"SafariRock")
-	target.safari_catch_factor = minf(target.safari_catch_factor * 2.0, 4.0)
-	target.safari_flee_factor = minf(target.safari_flee_factor * 2.0, 4.0)
-	target.set_effect(BattleEffects.SAFARI_ANGRY, RNG.range_int(1, 5))
-	await presenter.play_effect_animation(target, &"SafariAnger")
-	await presenter.show_message(Loc.line("{pokemon} is angry!", {"pokemon": target.display_name()}))
-
-## Decides whether the Safari Pokemon has had enough and leaves. A Pokemon that is eating stays put; an angry one is far more likely to go.
-func _safari_flee_check() -> void:
-	var target: Battler = get_battler(1)
-	if target == null or target.is_fainted():
-		return
-	if target.has_effect(BattleEffects.SAFARI_EATING):
-		return
-	var record: SpeciesData = target.species_data()
-	# A Pokemon that is easy to catch is also one that does not much mind being looked at, so the base chance to leave comes from its catch rate.
-	var base: float = 1.0 - (float(record.catch_rate if record != null else 128) / 255.0)
-	var chance: float = clampf(base * 0.5 * target.safari_flee_factor, 0.0, 0.9)
-	if RNG.generator.randf() >= chance:
-		return
-	await presenter.show_message(Loc.line("{pokemon} fled!", {"pokemon": target.display_name()}))
-	outcome = BattlePresenter.Outcome.PLAYER_FLED
 
 func _player_name() -> String:
 	return GameState.player.name if GameState != null and GameState.player != null else "You"

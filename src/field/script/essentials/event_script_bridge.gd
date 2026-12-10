@@ -461,8 +461,6 @@ func _assign_engine_property(receiver: String, property: String, value: Variant)
 			return _assign_player_property(player, property, value)
 		"$stats":
 			return value if GameState.stats.set_counter(StringName(property), value) else Unsupported.new(receiver)
-		"Phone":
-			return _assign_phone_property(property, value)
 		"$PokemonGlobal":
 			return _assign_global_property(property, value)
 		"$game_screen":
@@ -488,19 +486,6 @@ func _assign_player_property(player: Player, property: String, value: Variant) -
 		"money": player.money = int(as_number(value))
 		"name": player.name = String(value)
 		_: return Unsupported.new(property)
-	return value
-
-## The two Pokegear settings an event turns on:
-## whether anybody wants a rematch, and how strong a rematch may get.
-func _assign_phone_property(property: String, value: Variant) -> Variant:
-	var book: PhoneBook = GameState.phone
-	match property:
-		"rematches_enabled":
-			book.rematches_enabled = is_truthy(value)
-		"rematch_variant":
-			book.rematch_variant = maxi(int(as_number(value)), 0)
-		_:
-			return Unsupported.new(property)
 	return value
 
 func _assign_global_property(property: String, value: Variant) -> Variant:

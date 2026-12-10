@@ -245,7 +245,7 @@ func _pocket_capacity(pocket: int) -> int:
 	return capacities[index]
 	
 func _after_change(pocket: int) -> void:
-	if GameSettings.data.bag_auto_sorted_pokets.has(pocket):
+	if GameSettings.data.bag_auto_sorted_pockets.has(pocket):
 		sort_pocket(pocket)
 	bag_changed.emit()
 	

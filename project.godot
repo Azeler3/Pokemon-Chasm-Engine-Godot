@@ -26,6 +26,7 @@ UITheme="*uid://b5vaheq0p4tr0"
 SaveManager="*uid://b7sw8kcr0g1m6"
 SceneRouter="*uid://ccprht66gxam5"
 Localization="*uid://r3ykbq6fnjky"
+DexNav="*uid://cutrprj27no53"
 
 [debug]
 

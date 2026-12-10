@@ -49,23 +49,8 @@ var item_storage: PokemonBag = null
 ## The running tally originally kept on `$stats`.
 var stats: GameStats = null
 
-## The two Day Care slots and their contents.
-var day_care: DayCare = null
-
-## Everybody registered in the Pokegear.
-var phone: PhoneBook = null
-
-## The Triple Triad cards the player has collected.
-var triads: TriadStorage = null
-
 ## Every team that has been inducted into the Hall of Fame, newest last.
 var hall_of_fame: HallOfFame = null
-
-## The nine sets of the Purify Chamber and the Pokemon in them.
-var purify_chamber: PurifyChamber = null
-
-## Letters kept in the PC.
-var mailbox: Mailbox = null
 
 @export_group("Map Context")
 var map_id: int = 0
@@ -131,10 +116,6 @@ var higher_level_steps: int = 0
 ## This is for debugging and statistics, not actual grace period encounters.
 var steps_since_encounter: int = 0
 
-## The calendar day the Pokerus counters were last lowered on, as `YYYYMMDD`;
-## `0` before any day has been noticed.
-var pokerus_day: int = 0
-
 ## `true` while an event has switched wild encounters off.
 var encounters_disabled: bool = false
 
@@ -167,12 +148,6 @@ var radar_chain: Dictionary = {}
 ## Where the player has chosen to fly on the town map.
 ## Held until the menu closes and player flies, never saved.
 var fly_destination: TownMapPoint = null
-
-## The Safari Zone trip in progress, or `null`.
-var safari: SafariSession = null
-
-## The Bug-Catching Contest entry in progress, or `null`.
-var bug_contest: BugContestSession = null
 
 ## The Battle Frontier record, kept by facility. 
 ## The streak in one outlasts a single run, so this survives between visits.
@@ -289,12 +264,7 @@ func reset() -> void:
 	storage = PokemonStorage.new()
 	item_storage = PokemonBag.new()
 	stats = GameStats.new()
-	day_care = DayCare.new()
-	phone = PhoneBook.new()
-	triads = TriadStorage.new()
 	hall_of_fame = HallOfFame.new()
-	purify_chamber = PurifyChamber.new()
-	mailbox = Mailbox.new()
 	purified_sets_ready.clear()
 	opened_hearts.clear()
 	map_id = 0
@@ -317,7 +287,6 @@ func reset() -> void:
 	lower_level_steps = 0
 	higher_level_steps = 0
 	steps_since_encounter = 0
-	pokerus_day = 0
 	encounters_disabled = false
 	force_single_battle = false
 	partner_trainer = null
@@ -327,8 +296,6 @@ func reset() -> void:
 	pending_roamer = &""
 	radar_chain.clear()
 	fly_destination = null
-	safari = null
-	bug_contest = null
 	challenges.clear()
 	mart_prices.clear()
 	mart_sell_prices.clear()
@@ -366,7 +333,6 @@ func start_new_game(player_name: String, gender: PokemonOwner.Gender, character_
 			if metadata.home.size() >= 4:
 				map_direction = metadata.home[3]
 	mark_map_visited(map_id)
-	pokerus_day = _calendar_day()
 	stats.begin_session()
 	_session_active = true
 	session_started.emit()
@@ -570,7 +536,7 @@ func set_map(new_map_id: int, position: Vector2i, direction: int = -1) -> void:
 		if not is_on_dark_map():
 			flash_used = false
 		met_roamer_on_this_map = false
-		PokeRadar.cancel()
+		DexNav.cancel()
 		map_changed.emit(map_id)
 
 
@@ -657,72 +623,16 @@ func take_step() -> void:
 	higher_encounter_steps = maxi(higher_encounter_steps - 1, 0)
 	lower_level_steps = maxi(lower_level_steps - 1, 0)
 	higher_level_steps = maxi(higher_level_steps - 1, 0)
-	# A Safari trip and a contest are both measured in steps rather than in time, so walking is what runs them down.
-	if safari != null and safari.active:
-		safari.take_step()
-	if bug_contest != null and bug_contest.active:
-		bug_contest.take_step()
 	if player.steps_taken % GameSettings.data.happiness_steps == 0:
 		for pkmn: Pokemon in party.members:
 			if not pkmn.is_egg():
 				pkmn.change_happiness(&"walking")
-	# The Poke Radar's battery recharges as the player walks, and a chain broken by walking out of the grass
-	PokeRadar.take_step()
-	# Pokemon left at the Day Care gain Exp from the player's walking, and the pair's chances of an Egg are rolled as the steps go by.
-	day_care.take_step()
 	# An Egg in the party gets closer to hatching per-step. Ready eggs wait here for their turn.
 	for ready_egg: Pokemon in party.take_step():
 		if not hatching_eggs.has(ready_egg):
 			hatching_eggs.append(ready_egg)
-	# The Purify Chamber works on the Shadow Pokemon in it for every step walked.
-	# A heart that opens all the way is announced, which is a message the walk has to stop for, so it queues here the way a hatching Egg does.
-	for ready_set: int in purify_chamber.take_step():
-		if not purified_sets_ready.has(ready_set):
-			purified_sets_ready.append(ready_set)
-	# A Shadow Pokemon walking with the player has its heart worn down too.
-	for opened: Pokemon in ShadowPokemon.walk_party(party):
-		if not opened_hearts.has(opened):
-			opened_hearts.append(opened)
 	_record_distance_walked(slid)
-	advance_pokerus_days()
 	step_taken.emit()
-
-
-## Takes the Eggs that are ready to hatch off the queue, leaving it empty.
-func take_hatching_eggs() -> Array[Pokemon]:
-	var ready_eggs: Array[Pokemon] = hatching_eggs.duplicate()
-	hatching_eggs.clear()
-	return ready_eggs
-
-
-## Takes the Purify Chamber sets that just became ready off the queue, leaving it empty.
-func take_ready_purify_sets() -> Array[int]:
-	var ready_sets: Array[int] = purified_sets_ready.duplicate()
-	purified_sets_ready.clear()
-	return ready_sets
-
-
-## Takes the Shadow Pokemon whose hearts opened a stage off the queue, leaving it empty.
-func take_opened_hearts() -> Array[Pokemon]:
-	var opened: Array[Pokemon] = opened_hearts.duplicate()
-	opened_hearts.clear()
-	return opened
-
-
-## Takes a day off every infected Pokemon's Pokerus counter if the calendar day has changed since the last time this was asked.
-## 
-## Called on every step and whenever a session starts, so the day can change without the player having to walk.
-##
-## One day comes off per *noticed* change rather than per elapsed day, meaning that 
-## a notable absense of time still only costs one day of Pokerus.
-func advance_pokerus_days() -> void:
-	var today: int = _calendar_day()
-	if pokerus_day == today:
-		return
-	if pokerus_day != 0:
-		Pokerus.lower_counts(party)
-	pokerus_day = today
-
 
 ## Today as `YYYYMMDD`, which compares as a number and is stable across a save.
 func _calendar_day() -> int:
@@ -748,12 +658,6 @@ func is_repel_active() -> bool:
 # === Serialisation === 
 
 func to_dict() -> Dictionary:
-	var safari_data: Variant = null
-	if safari != null:
-		safari_data = safari.to_dict()
-	var bug_contest_data: Variant = null
-	if bug_contest != null:
-		bug_contest_data = bug_contest.to_dict()
 	var last_battle_data: Variant = null
 	if last_battle_record != null:
 		last_battle_data = last_battle_record.to_dict()
@@ -763,7 +667,6 @@ func to_dict() -> Dictionary:
 		"bag": bag.to_dict(),
 		"storage": storage.to_dict(),
 		"item_storage": item_storage.to_dict(),
-		"mailbox": mailbox.to_dict(),
 		"map_id": map_id,
 		"map_position": [map_position.x, map_position.y],
 		"map_direction": map_direction,
@@ -783,21 +686,13 @@ func to_dict() -> Dictionary:
 		"lower_level_steps": lower_level_steps,
 		"higher_level_steps": higher_level_steps,
 		"steps_since_encounter": steps_since_encounter,
-		"pokerus_day": pokerus_day,
 		"encounters_disabled": encounters_disabled,
 		"partner_trainer": String(partner_trainer.id) if partner_trainer != null else "",
 		"berry_plants": _berry_plants_to_dict(),
-		"roaming_pokemon": RoamingPokemon.to_dict(),
 		"radar_chain": radar_chain.duplicate(true),
-		"safari": safari_data,
-		"bug_contest": bug_contest_data,
 		"challenges": _challenges_to_dict(),
 		"stats": stats.to_dict(),
-		"day_care": day_care.to_dict(),
-		"phone": phone.to_dict(),
-		"triads": triads.to_array(),
 		"hall_of_fame": hall_of_fame.to_dict(),
-		"purify_chamber": purify_chamber.to_dict(),
 		"marts": MartStock.to_dict(),
 		"weather_override": String(weather_override),
 		"weather_power": weather_power,
@@ -825,7 +720,6 @@ func from_dict(source: Dictionary) -> void:
 	bag.from_dict(source.get("bag", {}))
 	storage.from_dict(source.get("storage", {}))
 	item_storage.from_dict(source.get("item_storage", {}))
-	mailbox.from_dict(source.get("mailbox", {}))
 	map_id = int(source.get("map_id", 0))
 	var stored_position: Array = source.get("map_position", [0, 0])
 	map_position = Vector2i(int(stored_position[0]), int(stored_position[1]))
@@ -847,21 +741,15 @@ func from_dict(source: Dictionary) -> void:
 	lower_level_steps = int(source.get("lower_level_steps", 0))
 	higher_level_steps = int(source.get("higher_level_steps", 0))
 	steps_since_encounter = int(source.get("steps_since_encounter", 0))
-	pokerus_day = int(source.get("pokerus_day", 0))
 	encounters_disabled = bool(source.get("encounters_disabled", false))
 	var saved_partner: String = str(source.get("partner_trainer", ""))
 	if not saved_partner.is_empty():
 		partner_trainer = Database.get_record(
 			Database.CATEGORY_TRAINERS, StringName(saved_partner)) as TrainerData
 	_berry_plants_from_dict(source.get("berry_plants", {}))
-	RoamingPokemon.from_dict(source.get("roaming_pokemon", {}))
 	radar_chain = source.get("radar_chain", {}).duplicate(true)
 	stats.from_dict(source.get("stats", {}))
-	day_care.from_dict(source.get("day_care", {}))
-	phone.from_dict(source.get("phone", {}))
-	triads.from_array(source.get("triads", []))
 	hall_of_fame.from_dict(source.get("hall_of_fame", {}))
-	purify_chamber.from_dict(source.get("purify_chamber", {}))
 	MartStock.from_dict(source.get("marts", {}))
 	weather_override = StringName(source.get("weather_override", ""))
 	weather_power = int(source.get("weather_power", 0))
@@ -883,23 +771,12 @@ func from_dict(source: Dictionary) -> void:
 	timer_seconds_left = float(source.get("timer_seconds_left", 0.0))
 	timer_running = bool(source.get("timer_running", false))
 	battleback_override = String(source.get("battleback_override", ""))
-	var saved_safari: Variant = source.get("safari")
-	if typeof(saved_safari) == TYPE_DICTIONARY:
-		safari = SafariSession.new()
-		safari.from_dict(saved_safari as Dictionary)
-	var saved_contest: Variant = source.get("bug_contest")
-	if typeof(saved_contest) == TYPE_DICTIONARY:
-		bug_contest = BugContestSession.new()
-		bug_contest.from_dict(saved_contest as Dictionary)
 	for facility: Variant in source.get("challenges", {}):
 		var session: ChallengeSession = ChallengeSession.new()
 		session.from_dict(source["challenges"][facility] as Dictionary)
 		challenges[StringName(facility)] = session
 	RNG.set_seed(int(source.get("rng_seed", 0)))
 	_session_active = true
-	# A save put down yesterday has a day to catch up on before the player takes
-	# a step, so the day is noticed on the way in rather than on the way past.
-	advance_pokerus_days()
 	session_started.emit()
 
 

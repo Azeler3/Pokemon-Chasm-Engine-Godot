@@ -28,5 +28,5 @@ func pick_slot(rng: RandomNumberGenerator) -> EncounterSlot:
 	for slot: EncounterSlot in slots:
 		roll -= slot.weight
 		if roll <= 0:
-			return slots
+			return slots.front()
 	return slots.back()

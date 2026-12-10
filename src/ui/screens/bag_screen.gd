@@ -363,8 +363,6 @@ func _held_items() -> HeldItemHandling:
 		await _message_box.show_message(text)
 	handling.ask = func(options: Array, prompt: String) -> int:
 		return await _message_box.show_message_with_choices(prompt, options, options.size())
-	handling.compose = func(mail_id: StringName) -> String:
-		return await FieldMail.compose(mail_id)
 	return handling
 
 func _on_toss(item_id: StringName) -> void:

@@ -104,7 +104,7 @@ func use_from_bag(item_id: StringName) -> Outcome:
 		return Outcome.ON_THE_MAP
 	if item_id == POKE_RADAR:
 		# The grass it shakes is the grass the bag is drawn over, so the check is made here and the shaking waits for the map.
-		return Outcome.ON_THE_MAP if await PokeRadar.can_use(narrate) else Outcome.NOT_USED
+		return Outcome.ON_THE_MAP if await DexNav.can_use(narrate) else Outcome.NOT_USED
 	if FieldMoves.is_rod(item_id):
 		return Outcome.ON_THE_MAP if await _can_fish_here() else Outcome.NOT_USED
 	if item_id == GameSettings.data.town_map_item:
@@ -139,7 +139,7 @@ func use_in_field(item_id: StringName) -> bool:
 	if ITEM_DETECTORS.has(item_id):
 		return await _search_for_hidden_items(record)
 	if item_id == POKE_RADAR:
-		return await PokeRadar.use(narrate)
+		return await DexNav.use(narrate)
 	if FieldMoves.is_rod(item_id):
 		if not await _can_fish_here():
 			return false

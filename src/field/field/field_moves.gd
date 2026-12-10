@@ -222,8 +222,6 @@ static func knows_fly() -> bool:
 static func can_fly() -> bool:
 	if not knows_fly():
 		return false
-	if Field.in_safari_zone() or Field.in_bug_contest():
-		return false
 	if GameState.is_diving() or GameState.is_surfing():
 		return false
 	return GameState.is_outdoors()
@@ -372,12 +370,6 @@ static func _fight(wild: Array[Pokemon]) -> void:
 	var overworld: Overworld = Overworld.current
 	if overworld == null:
 		push_warning("FieldMoves: there is no overworld to fight in.")
-		return
-	if Field.in_safari_zone():
-		await overworld.start_safari_battle(wild[0])
-		return
-	if Field.in_bug_contest():
-		await overworld.start_bug_contest_battle(wild[0])
 		return
 	await overworld.start_wild_battle_against(wild)
 

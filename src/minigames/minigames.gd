@@ -39,7 +39,6 @@ static func library() -> MinigameLibrary:
 static func reload() -> void:
 	_library = null
 	_duel_rules = null
-	_triad_rules = null
 
 static func has(id: StringName) -> bool:
 	var entry: MinigameEntry = library().entry(id)
@@ -101,101 +100,3 @@ static func _coins() -> int:
 static func mining() -> Array:
 	var won: Variant = await open(MINING)
 	return won if won is Array else []
-
-
-# === Puzzles ===
-
-## Runs one of the seven tile puzzles and reports whether it was solved
-static func tile_puzzle(
-	mode: int, board: StringName, puzzle_width: int = 0, puzzle_height: int = 0
-) -> bool:
-	var solved: Variant = await open(TILE_PUZZLE, func(screen: Node) -> void:
-		screen.mode = clampi(mode, 1, 7) as TilePuzzleBoard.Mode
-		screen.board_id = board
-		screen.board_width = puzzle_width
-		screen.board_height = puzzle_height
-	)
-	return solved is bool and solved
-
-
-# === Triple Triad ===
-
-## Returns `true` when the player owns enough cards for them to play Triple Triad
-static func can_play_triad(minimum: int = -1) -> bool:
-	var wanted: int = minimum if minimum >= 0 else triad_rules().minimum_cards
-	return GameState.triads.total_cards() >= wanted
-
-## Duels [param opponent] at Triple Triad and returns a [enum TriadDuelScreen.Result]
-static func triad_duel(
-	opponent: String, min_level: int = 0, max_level: int = 5,
-	rule_names: Array = [], opponent_deck: Array = [], prize: StringName = &""
-) -> int:
-	var result: Variant = await open(TRIAD_DUEL, func(screen: Node) -> void:
-		screen.opponent_name = opponent
-		screen.min_level = min_level
-		screen.max_level = max_level
-		screen.rule_names = rule_names
-		screen.opponent_deck = opponent_deck
-		screen.prize_species = prize
-	)
-	return int(result) if result != null else int(TriadDuelScreen.Result.NOT_PLAYED)
-
-static func buy_triad_cards() -> void:
-	await _open_triad_shop(TriadShopScreen.Mode.BUY)
-
-static func sell_triad_cards() -> void:
-	await _open_triad_shop(TriadShopScreen.Mode.SELL)
-
-## Opens the player's collection to be looked through, with nothing for sale
-static func show_triad_cards() -> void:
-	await _open_triad_shop(TriadShopScreen.Mode.BROWSE)
-
-
-static func _open_triad_shop(mode: TriadShopScreen.Mode) -> void:
-	await open(TRIAD_SHOP, func(screen: Node) -> void:
-		screen.mode = mode
-	)
-
-## Hands the player a card
-## Returns `false` if the player already has a maximum amount of that card
-static func give_triad_card(species: StringName, count: int = 1) -> bool:
-	if Database.species(species) == null:
-		push_error("Minigames: '%s' is not a species and cannot be a card." % species)
-		return false
-	return GameState.triads.add(species, count)
-
-## The rules a duel falls back to when the event names none of its own.
-static func triad_rules() -> TriadRules:
-	if _triad_rules != null:
-		return _triad_rules
-	if ResourceLoader.exists(TRIAD_RULES_PATH):
-		_triad_rules = ResourceLoader.load(TRIAD_RULES_PATH, "") as TriadRules
-	if _triad_rules == null:
-		_triad_rules = TriadRules.new()
-	return _triad_rules
-
-
-static var _triad_rules: TriadRules = null
-
-
-# === The Duel ===
-
-## Fights [param event] and reports whether the player won
-static func duel(
-	trainer_type: StringName, trainer_name: String, event: MapEvent, speeches: Array
-) -> bool:
-	var rules: DuelRules = duel_rules()
-	if rules == null:
-		await Field.say("There is nobody to duel.")
-		return false
-	var session: DuelSession = DuelSession.new()
-	return await session.run(rules, trainer_type, trainer_name, event, speeches)
-
-static func duel_rules() -> DuelRules:
-	if _duel_rules != null:
-		return _duel_rules
-	if ResourceLoader.exists(DUEL_RULES_PATH):
-		_duel_rules = ResourceLoader.load(DUEL_RULES_PATH, "") as DuelRules
-	if _duel_rules == null:
-		push_warning("Minigames: %s is missing." % DUEL_RULES_PATH)
-	return _duel_rules

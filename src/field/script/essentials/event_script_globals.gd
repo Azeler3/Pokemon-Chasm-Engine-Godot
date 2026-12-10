@@ -79,66 +79,10 @@ func _minigame_calls(method: String, arguments: Array, raw: String) -> Variant:
 			return await Minigames.slot_machine(difficulty)
 		"pbMiningGame":
 			return await Minigames.mining()
-		"pbTilePuzzle":
-			return await _tile_puzzle(arguments)
-		"pbTriadDuel":
-			return await _triad_duel(arguments)
-		"pbCanTriadDuel?":
-			return Minigames.can_play_triad()
-		"pbBuyTriads":
-			await Minigames.buy_triad_cards()
-			return true
-		"pbSellTriads":
-			await Minigames.sell_triad_cards()
-			return true
-		"pbTriadList":
-			await Minigames.show_triad_cards()
-			return true
-		"pbGiveTriadCard":
-			if not arguments.is_empty():
-				return Minigames.give_triad_card(_id(arguments[0]), _quantity(arguments, 1))
-		"pbDuel":
-			return await _duel(arguments)
 		"pbMinigame":
 			if not arguments.is_empty():
 				return await Minigames.open(_id(arguments[0]))
 	return EventScriptBridge.Unsupported.new(raw)
-	
-## `pbTilePuzzle(game, board, width, height)`
-func _tile_puzzle(arguments: Array) -> Variant:
-	if arguments.size() < 2:
-		return EventScriptBridge.Unsupported.new("pbTilePuzzle")
-	return await Minigames.tile_puzzle(
-		int(_number(arguments[0])), _id(arguments[1]),
-		int(_number(arguments[2])) if arguments.size() >= 3 else 0,
-		int(_number(arguments[3])) if arguments.size() >= 4 else 0
-	)
-	
-## `pbTriadDuel(name, min_level, max_level, rules, opponent_deck, prize)` 
-## Last three options are optional and can be written as `nil` to access later options
-func _triad_duel(arguments: Array) -> Variant:
-	if arguments.is_empty():
-		return EventScriptBridge.Unsupported.new("pbTriadDuel")
-	return await Minigames.triad_duel(
-		String(arguments[0]),
-		int(_number(arguments[1])) if arguments.size() >= 2 else 0,
-		int(_number(arguments[2])) if arguments.size() >= 3 else 5,
-		_as_list_or_empty(arguments, 3),
-		_as_list_or_empty(arguments, 4),
-		_id(arguments[5]) if arguments.size() >= 6 and arguments[5] != null else &""
-	)
-
-## `pbDuel(trainer_type, name, event, speeches)`
-func _duel(arguments: Array) -> Variant:
-	if arguments.size() < 2:
-		return EventScriptBridge.Unsupported.new("pbDuel")
-	var event: MapEvent = bridge.current_event()
-	if arguments.size() >= 3 and arguments[2] is MapEvent:
-		event = arguments[2]
-	var speeches: Array = GameState.speeches
-	if arguments.size() >= 4 and arguments[3] is Array:
-		speeches = arguments[3]
-	return await Minigames.duel(_id(arguments[0]), String(arguments[1]), event, speeches)
 	
 # === Switches or Variables ===
 
@@ -214,12 +158,6 @@ func _game_state_calls(method: String, arguments: Array, raw: String) -> Variant
 			return true
 		"pbTrainerCard":
 			await Field.show_trainer_card()
-			return true
-		"pbPurifyChamber":
-			await Field.show_purify_chamber()
-			return true
-		"pbRelicStone":
-			await RelicStone.use()
 			return true
 		"pbPokeCenterPC":
 			await Field.open_pc()

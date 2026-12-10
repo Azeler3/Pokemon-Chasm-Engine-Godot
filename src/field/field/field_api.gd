@@ -379,138 +379,6 @@ static func trainer_battle(trainer_type: StringName, trainer_name: String, versi
 		return BattlePresenter.Outcome.UNDECIDED
 	return await overworld.start_trainer_battle(trainer)
 
-
-# === Safari Zone and Bug Contest ===
-
-## Starts a Safari Zone trip
-static func start_safari_zone(balls: int = 30, steps: int = 500, return_to_gate: bool = true) -> void:
-	var session: SafariSession = SafariSession.new()
-	session.begin(balls, steps, SessionReturnPoint.here() if return_to_gate else null)
-	GameState.safari = session
-	await say(Loc.line("Here are {balls_left} Safari Balls. We'll call you when you're out of them.", {"balls_left": session.balls_left}))
-
-
-## `true` while a safari trip is running
-static func in_safari_zone() -> bool:
-	if GameState == null or GameState.safari == null or not GameState.safari.active:
-		return false
-	if not _project_flags_safari_maps():
-		return true
-	return safari_zone_owns_map(GameState.map_id)
-
-
-## `true` when [param map_id] is part of the Safari Zone the current trip is in
-static func safari_zone_owns_map(map_id: int) -> bool:
-	var metadata: MapMetadataData = Database.map_metadata(map_id)
-	if metadata != null and metadata.safari_map:
-		return true
-	var session: SafariSession = GameState.safari if GameState != null else null
-	if session == null or session.return_point == null:
-		return false
-	return session.return_point.map_id == map_id
-
-
-## Returns `true` when any map in the project is flagged as part of a Safari Zone.
-static func _project_flags_safari_maps() -> bool:
-	if _safari_maps_flagged == FLAG_UNKNOWN:
-		_safari_maps_flagged = FLAG_NO
-		for record: GameDataResource in Database.get_all(Database.CATEGORY_MAP_METADATA):
-			var metadata: MapMetadataData = record as MapMetadataData
-			if metadata != null and metadata.safari_map:
-				_safari_maps_flagged = FLAG_YES
-				break
-	return _safari_maps_flagged == FLAG_YES
-
-
-## Ends the trip and hands over everything caught on it
-static func end_safari_zone() -> void:
-	var session: SafariSession = GameState.safari if GameState != null else null
-	if session == null:
-		return
-	session.finish()
-	GameState.safari = null
-	var total: int = session.caught.size()
-	GameState.stats.safari_pokemon_caught += total
-	GameState.stats.most_captures_per_safari_game = maxi(
-		GameState.stats.most_captures_per_safari_game, total)
-	if total == 0:
-		await say("Didn't catch a thing? Better luck next time!")
-		return
-	await say(Loc.line("You caught {total} Pokemon! Let's have a look at them.", {"total": total}))
-	for pkmn: Pokemon in session.caught:
-		await _hand_over(pkmn)
-
-
-## Enters the Bug-Catching Contest -- the player keeps one pokemon, and the rest are temporarily held
-## Returns `false` when the player backed out or had nothing that could compete.
-static func start_bug_contest(
-	party_slot: int = -1, balls: int = 20, steps: int = 0, return_to_gate: bool = true
-) -> bool:
-	if GameState == null or GameState.party.able_count() == 0:
-		return false
-	var slot: int = party_slot
-	if slot < 0:
-		slot = await _choose_contest_entrant()
-	if slot < 0:
-		return false
-	var session: BugContestSession = BugContestSession.new()
-	session.begin(balls, steps, SessionReturnPoint.here() if return_to_gate else null)
-	if not session.enter(GameState.party, slot):
-		return false
-	GameState.bug_contest = session
-	GameState.stats.bug_contest_count += 1
-	await say(Loc.line("We'll look after the rest of your Pokemon. Here are {balls_left} {balls_left2}!", {"balls_left": session.balls_left, "balls_left2": _ball_name(BugContestSession.BALL, session.balls_left)}))
-	return true
-
-
-static func in_bug_contest() -> bool:
-	return GameState != null and GameState.bug_contest != null and GameState.bug_contest.active
-
-
-## Ends the bug catching contest
-static func end_bug_contest() -> int:
-	var session: BugContestSession = GameState.bug_contest if GameState != null else null
-	if session == null:
-		return 0
-	session.finish()
-	session.leave(GameState.party)
-	GameState.bug_contest = null
-	if session.caught == null:
-		await say("You didn't catch anything! Come back and try again.")
-		return session.rival_scores.size() + 1
-	var place: int = session.placing()
-	await say("Now, the results of the Bug-Catching Contest!")
-	for rank: int in range(1, mini(4, session.rival_scores.size() + 2)):
-		var entrant: Dictionary = session.entrant_at(rank)
-		if String(entrant["name"]).is_empty():
-			continue
-		await say(Loc.line("In {rank} place, {name}, with {score} points!", {"rank": _ordinal(rank), "name": entrant["name"], "score": int(entrant["score"])}))
-	if place == 1:
-		GameState.stats.bug_contest_wins += 1
-		await say(Loc.line("Congratulations! Your {caught} took first place!", {"caught": session.caught.display_name()}))
-	else:
-		await say(Loc.line("You came {place} with your {caught}. Thanks for entering!", {"place": _ordinal(place), "caught": session.caught.display_name()}))
-	await _hand_over(session.caught)
-	return place
-
-
-## Asks which Pokemon the player wants to take into the bug catching contest.
-static func _choose_contest_entrant() -> int:
-	var party: PokemonParty = GameState.party
-	var options: Array = []
-	var slots: Array[int] = []
-	for slot: int in range(party.size()):
-		var member: Pokemon = party.get_member(slot)
-		if member == null or not member.is_able():
-			continue
-		options.append(member.display_name())
-		slots.append(slot)
-	if options.is_empty():
-		return -1
-	var chosen: int = await ask(options, "Which Pokemon will you enter?")
-	return slots[chosen] if chosen >= 0 and chosen < slots.size() else -1
-
-
 ## Gives [param pkmn] to the player through the ordinary receiving flow
 static func _hand_over(pkmn: Pokemon) -> void:
 	var receipt: PokemonReceipt = PokemonReceipt.new()
@@ -670,76 +538,11 @@ static func _open_town_map(mode: TownMapScreen.Mode, for_region: int) -> TownMap
 	)
 	return result as TownMapPoint
 
-
-# === Pokegear ===
-
-## Opens the Pokegear and returns when the player puts it away
-static func show_pokegear() -> void:
-	if GameState.player == null or not GameState.player.has_pokegear:
-		return
-	var scene: PackedScene = load(PokegearScreen.SCENE_PATH)
-	if scene == null:
-		push_error("Field.show_pokegear: the Pokegear screen is missing.")
-		return
-	var destination: Variant = await SceneRouter.push_screen(scene)
-	if destination is TownMapPoint:
-		await FieldMoves.fly_to(destination as TownMapPoint)
-
-
-## Opens the Pokegear's phone book on its own, skipping the app menu
-static func open_phone() -> void:
-	var book: PhoneBook = GameState.phone
-	if book == null or not book.has_visible_contacts():
-		await say(Loc.line("There are no phone numbers stored."))
-		return
-	var scene: PackedScene = load(PhoneScreen.SCENE_PATH)
-	if scene == null:
-		push_error("Field.open_phone: the phone screen is missing.")
-		return
-	await SceneRouter.push_screen(scene)
-
-
-## Shows [param conversation] as a call over whatever is on screen
-static func take_phone_call(conversation: PhoneCall) -> void:
-	await PhoneCallScreen.play(conversation)
-
-
-## Rings [param trainer_type] [param trainer_name]
-## Returns `true` when the call was placed
-static func phone_call(
-	trainer_type: StringName, trainer_name: String = "", version: int = 0
-) -> bool:
-	var book: PhoneBook = GameState.phone
-	if book == null:
-		return false
-	var contact: PhoneContact = null
-	if trainer_name.is_empty():
-		contact = book.find(String(trainer_type))
-	else:
-		contact = book.get_trainer(trainer_type, trainer_name, version)
-	if contact == null:
-		push_warning(
-			"Field.phone_call: %s %s is not in the phone book."
-			% [trainer_type, trainer_name]
-		)
-		return false
-	return await PhoneCall.make_outgoing(contact)
-
-
 ## Shows the player their Trainer Card and returns when they put it away
 static func show_trainer_card() -> void:
 	var scene: PackedScene = load(TrainerCardScreen.SCENE_PATH)
 	if scene == null:
 		push_error("Field.show_trainer_card: the Trainer Card screen is missing.")
-		return
-	await SceneRouter.push_screen(scene)
-
-
-## Opens the Purify Chamber and returns when the player closes it
-static func show_purify_chamber() -> void:
-	var scene: PackedScene = load(PurifyChamberScreen.SCENE_PATH)
-	if scene == null:
-		push_error("Field.show_purify_chamber: the Purify Chamber screen is missing.")
 		return
 	await SceneRouter.push_screen(scene)
 
@@ -967,31 +770,6 @@ static func slot_machine(difficulty: int = 1) -> int:
 ## Digs at the mining wall and returns the items that came out of it
 static func mining_game() -> Array:
 	return await Minigames.mining()
-
-
-## Runs one of the seven tile puzzles and reports whether it was solved.
-## [param mode] is a [enum TilePuzzleBoard.Mode].
-static func tile_puzzle(
-	mode: int, board: StringName, puzzle_width: int = 0, puzzle_height: int = 0
-) -> bool:
-	return await Minigames.tile_puzzle(mode, board, puzzle_width, puzzle_height)
-
-
-## Duels somebody at Triple Triad and returns a [enum TriadDuelScreen.Result].
-static func triad_duel(
-	opponent: String, min_level: int = 0, max_level: int = 5,
-	rules: Array = [], opponent_deck: Array = [], prize: StringName = &""
-) -> int:
-	return await Minigames.triad_duel(opponent, min_level, max_level, rules, opponent_deck, prize)
-
-
-## Fights [param event] hand to hand and reports whether the player won.
-## [param speeches] is twelve lines, three for each command the opponent can choose.
-static func duel(
-	trainer_type: StringName, trainer_name: String, event: MapEvent, speeches: Array
-) -> bool:
-	return await Minigames.duel(trainer_type, trainer_name, event, speeches)
-
 
 static func _ordinal(number: int) -> String:
 	match number:

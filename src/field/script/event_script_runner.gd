@@ -291,17 +291,7 @@ func _execute(statement: EventScriptStatement) -> void:
 			Field.show_followers()
 		"follower_cry":
 			Field.follower_cry()
-
-		"pokegear":
-			await Field.show_pokegear()
-		"phone_book":
-			await Field.open_phone()
-		"phone_register":
-			locals["result"] = await _do_phone_register(statement)
-		"phone_registered":
-			locals["result"] = _do_phone_registered(statement)
-		"phone_call":
-			locals["result"] = await _do_phone_call(statement)
+			
 		"phone_rematches":
 			GameState.phone.rematches_enabled = _truth(statement, 0)
 		"phone_rematch_variant":
@@ -822,44 +812,6 @@ func _do_add_follower(statement: EventScriptStatement) -> bool:
 	var female: bool = _truth(statement, 3) if statement.argument(3) != null else false
 	var called: String = _text_of(statement, 4) if statement.argument(4) != null else ""
 	return Field.add_temporary_species_follower(EventScriptCast.to_id(first), form, shiny, female, called)
-
-# === Pokegear ===
-## Registers the current event as a phone contact.
-func _do_phone_register(statement: EventScriptStatement) -> bool:
-	var book: PhoneBook = GameState.phone
-	if statement.argument(1) == null:
-		return await _announce_registration(book.add_contact(
-			_text_of(statement, 0), 0, GameState.map_id
-		))
-	var parties: int = int(_number(statement, 2)) if statement.argument(2) != null else 1
-	var version: int = int(_number(statement, 3)) if statement.argument(3) != null else 0
-	return await _announce_registration(book.add_trainer(
-		_id(statement, 0), _text_of(statement, 1), version,
-		GameState.map_id, event.event_id if event != null else 0, parties
-	))
-
-## Checks whether a phone contact is registered.
-func _do_phone_registered(statement: EventScriptStatement) -> bool:
-	var book: PhoneBook = GameState.phone
-	if statement.argument(1) == null:
-		return book.get_contact(_text_of(statement, 0)) != null
-	var version: int = int(_number(statement, 2)) if statement.argument(2) != null else 0
-	return book.get_trainer(_id(statement, 0), _text_of(statement, 1), version) != null
-
-func _do_phone_call(statement: EventScriptStatement) -> bool:
-	if statement.argument(1) == null:
-		return await Field.phone_call(StringName(_text_of(statement, 0)))
-	var version: int = int(_number(statement, 2)) if statement.argument(2) != null else 0
-	return await Field.phone_call(_id(statement, 0), _text_of(statement, 1), version)
-
-func _announce_registration(contact: PhoneContact) -> bool:
-	if contact == null:
-		return false
-	await Field.say(Loc.line(
-		"\\me[Register phone]Registered {contact} in the Pokegear!\\wtnp[60]",
-		{"contact": contact.display_name()}
-	))
-	return true
 
 # === Presentation ===
 ## Changes the screen tone and waits for it to finish.

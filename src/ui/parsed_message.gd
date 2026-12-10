@@ -61,7 +61,7 @@ class Directive extends RefCounted:
 		postion = at
 		seconds = duration
 		
-var bbccode: String = ""
+var bbcode: String = ""
 var plain: String = ""
 var directives: Array[Directive] = []
 
@@ -69,7 +69,7 @@ var directives: Array[Directive] = []
 var line_count: int = 0
 
 ## Requested Windowskin if there's an override
-var windowsking: String = ""
+var windowskin: String = ""
 
 var has_choices: bool = false
 var choices: PackedStringArray = PackedStringArray()

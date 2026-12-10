@@ -57,13 +57,6 @@ func _ready() -> void:
 	_screen_effects.refresh_darkness()
 	_screen_effects.refresh_day_night(0.0)
 
-## Advances the Pokegear clock while the player is free to walk.
-func _process(delta: float) -> void:
-	if _taking_call or not _phone_is_listening():
-		return
-	if GameState.phone.tick(delta):
-		_take_incoming_call()
-
 func _phone_is_listening() -> bool:
 	if GameState.player == null or not GameState.player.has_pokegear:
 		return false
@@ -72,14 +65,6 @@ func _phone_is_listening() -> bool:
 	if SceneRouter.has_overlay() or message_box.is_showing():
 		return false
 	return not field.is_busy()
-
-## Handles an incoming phone call.
-func _take_incoming_call() -> void:
-	_taking_call = true
-	field.player.accepts_input = false
-	await PhoneCall.make_incoming()
-	field.player.accepts_input = true
-	_taking_call = false
 
 ## Returns the weather and screen tone layer.
 func screen_effects() -> ScreenEffects:
@@ -103,18 +88,6 @@ func _on_map_loaded(map: GameMap) -> void:
 	_screen_effects.refresh_day_night(0.0)
 	_mark_escape_point_for(map)
 	_on_place_reached(map)
-	await _end_safari_trip_outside_the_zone()
-
-## Ends a Safari trip after the player leaves the zone.
-func _end_safari_trip_outside_the_zone() -> void:
-	var session: SafariSession = GameState.safari
-	if session == null or not session.active:
-		return
-	if Field.in_safari_zone():
-		return
-	session.return_point = null
-	session.finish()
-	await _close_finished_session()
 
 ## Updates systems that run once when the player reaches a new place.
 func _on_place_reached(map: GameMap) -> void:
@@ -122,7 +95,6 @@ func _on_place_reached(map: GameMap) -> void:
 	if not here.is_empty() and here == _last_place_name:
 		return
 	_last_place_name = here
-	RoamingPokemon.roam_all()
 	_announce_place(map, here)
 
 ## Announces the translated place name when the map requests it.
@@ -223,12 +195,6 @@ func _on_encounter_triggered(wild: Array[Pokemon], encounter_type: StringName) -
 	if _battle_running or field.current_map == null or wild.is_empty():
 		return
 	_last_encounter_type = encounter_type
-	if GameState.safari != null and GameState.safari.active:
-		await start_safari_battle(wild[0])
-		return
-	if GameState.bug_contest != null and GameState.bug_contest.active:
-		await start_bug_contest_battle(wild[0])
-		return
 	await start_wild_battle_against(wild)
 
 ## Queues [param item_id] until the menus close.
@@ -285,10 +251,7 @@ func start_wild_battle_against(
 		configure.call(battle)
 	var met: Pokemon = wild_pokemon[0]
 	var outcome: BattlePresenter.Outcome = await _run_battle(battle)
-	if roamer != null:
-		RoamingPokemon.on_battle_ended(roamer, outcome)
 	await _after_battle(outcome)
-	await PokeRadar.on_battle_ended(met.species, met.level(), outcome, _narrate())
 	return outcome
 
 ## Returns a narrator for systems that speak through the field message box.
@@ -301,32 +264,6 @@ func _pending_roamer() -> RoamingSpeciesData:
 	var id: StringName = GameState.pending_roamer
 	GameState.pending_roamer = &""
 	return Database.roaming_species(id) if not id.is_empty() else null
-
-## Runs a Safari Zone encounter.
-func start_safari_battle(wild: Pokemon) -> BattlePresenter.Outcome:
-	if wild == null or GameState.safari == null or not GameState.safari.active:
-		return BattlePresenter.Outcome.UNDECIDED
-	_battle_running = true
-	field.player.accepts_input = false
-	AudioManager.push_bgm_position()
-	var battle: Battle = Battle.new()
-	battle.setup_safari(GameState.party, [wild] as Array[Pokemon], GameState.safari)
-	var outcome: BattlePresenter.Outcome = await _run_battle(battle)
-	await _after_battle(outcome)
-	return outcome
-
-## Runs a Bug-Catching Contest encounter.
-func start_bug_contest_battle(wild: Pokemon) -> BattlePresenter.Outcome:
-	if wild == null or GameState.bug_contest == null or not GameState.bug_contest.active:
-		return BattlePresenter.Outcome.UNDECIDED
-	_battle_running = true
-	field.player.accepts_input = false
-	AudioManager.push_bgm_position()
-	var battle: Battle = Battle.new()
-	battle.setup_bug_contest(GameState.party, [wild] as Array[Pokemon], GameState.bug_contest)
-	var outcome: BattlePresenter.Outcome = await _run_battle(battle)
-	await _after_battle(outcome)
-	return outcome
 
 ## Runs a trainer battle against one trainer.
 func start_trainer_battle(trainer: TrainerData) -> BattlePresenter.Outcome:
@@ -405,19 +342,10 @@ func _after_battle(outcome: BattlePresenter.Outcome) -> void:
 	GameState.steps_since_encounter = 0
 	FieldEffects.refresh_pokemon_followers()
 	await BattleTransition.open()
-	await _run_after_battle_abilities()
 	await _check_evolutions(outcome)
 	if outcome == BattlePresenter.Outcome.PLAYER_LOST:
 		await _handle_blackout()
 		return
-	await _close_finished_session()
-
-## Runs abilities that trigger after battle.
-func _run_after_battle_abilities() -> void:
-	var tally: BattleTally = GameState.battle_tally
-	var consumed: Array[StringName] = tally.items_consumed if tally != null else [] as Array[StringName]
-	for message: String in AbilityAfterBattle.run(GameState.party, consumed):
-		await field.say(message)
 
 ## Checks for evolutions after the battle.
 func _check_evolutions(outcome: BattlePresenter.Outcome) -> void:
@@ -436,8 +364,6 @@ func _on_step_taken() -> void:
 	await _apply_field_poison()
 	await _hatch_ready_eggs()
 	await _announce_ready_purify_sets()
-	await _announce_opened_hearts()
-	await _close_finished_session()
 
 ## Applies field poison while the player walks.
 func _apply_field_poison() -> void:
@@ -481,43 +407,6 @@ func _announce_ready_purify_sets() -> void:
 			{"pokemon": shadow.display_name()}
 		))
 	field.player.accepts_input = true
-
-## Announces heart stages opened by walking.
-func _announce_opened_hearts() -> void:
-	if _battle_running or GameState.opened_hearts.is_empty():
-		return
-	var opened: Array[Pokemon] = GameState.take_opened_hearts()
-	field.player.accepts_input = false
-	for pkmn: Pokemon in opened:
-		if ShadowPokemon.is_ready_to_purify(pkmn):
-			await field.say(Loc.line("{pokemon} is ready to open the door to its heart!",
-				{"pokemon": pkmn.display_name()}))
-		else:
-			await field.say(Loc.line("The door to {pokemon}'s heart opened a little.",
-				{"pokemon": pkmn.display_name()}))
-	field.player.accepts_input = true
-
-## Closes a Safari trip or contest that has run out of time or resources.
-func _close_finished_session() -> void:
-	if _battle_running or _closing_session:
-		return
-	var safari_over: bool = GameState.safari != null and not GameState.safari.active
-	var contest_over: bool = GameState.bug_contest != null and not GameState.bug_contest.active
-	if not safari_over and not contest_over:
-		return
-	_closing_session = true
-	field.player.accepts_input = false
-	var gate: SessionReturnPoint = null
-	if safari_over:
-		gate = GameState.safari.return_point
-		await Field.end_safari_zone()
-	else:
-		gate = GameState.bug_contest.return_point
-		await Field.end_bug_contest()
-	if gate != null and gate.is_set():
-		await gate.go_back()
-	field.player.accepts_input = true
-	_closing_session = false
 
 ## Sends the player back to their last healing spot after a blackout.
 func _handle_blackout() -> void:

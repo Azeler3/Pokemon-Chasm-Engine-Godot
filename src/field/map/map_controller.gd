@@ -60,8 +60,6 @@ var _running_event: MapEvent = null
 ## or `0` when they are not on one
 var _waterfall_direction: int = 0
 
-## Where the floor of a freshly generated random dungeon put the player
-var _dungeon_entry: Vector2i = RandomDungeon.NOT_A_DUNGEON
 var _transferring: bool = false
 var _choice_result: int = -1
 var _autorun_restarts: int = 0
@@ -137,19 +135,17 @@ func load_map_id(target_map_id: int, spawn: Vector2i, facing: int = GridCharacte
 ## Puts an already-built map scene into the field
 func adopt_map(map: GameMap, spawn: Vector2i, facing: int = GridCharacter.Direction.DOWN) -> void:
 	_unload_current_map()
-	_dungeon_entry = RandomDungeon.build(map)
-	var arrival: Vector2i = _dungeon_entry if _dungeon_entry != RandomDungeon.NOT_A_DUNGEON else spawn
 	current_map = map
 	_map_root.set_anchor(map)
 
-	_park_player_on(map, arrival, facing)
+	_park_player_on(map, spawn, facing)
 	player.refresh_charset()
 	followers.put_on_player()
 	if not GameState.followers_hidden:
 		followers.reveal()
 	pokemon_followers.refresh(true)
 
-	GameState.set_map(map.map_id, arrival, facing)
+	GameState.set_map(map.map_id, spawn, facing)
 	encounters.setup(map.encounter_table_id())
 
 	if not GameState.is_diving():
@@ -160,7 +156,6 @@ func adopt_map(map: GameMap, spawn: Vector2i, facing: int = GridCharacter.Direct
 	_update_camera_limits()
 	_snap_camera()
 	_start_map_audio()
-	_autorun_restarts = 0
 	_last_autorun = null
 	map.map_ready.emit()
 	map_loaded.emit(map)
@@ -758,9 +753,6 @@ func _cross_seam_if_needed() -> void:
 
 func _place_player(spawn_name: StringName, cell: Vector2i, facing: int) -> SpawnPoint:
 	if current_map == null:
-		return null
-	if _dungeon_entry != RandomDungeon.NOT_A_DUNGEON:
-		move_player_to(_dungeon_entry, facing)
 		return null
 	var destination: Vector2i = cell
 	var direction: int = facing
